@@ -12,6 +12,8 @@
     initRevealAnimations();
     initCounters();
     initDynamicYear();
+    initParallax();
+    initGoogleReviews();
   });
 
   /* ---------- Header com efeito glassmorphism ao rolar ---------- */
@@ -157,5 +159,105 @@
     if (yearEl) {
       yearEl.textContent = new Date().getFullYear();
     }
+  }
+
+  /* ---------- Parallax scroll (transform, sem background-attachment: fixed) ----------
+     Aplicado em no máximo 2-3 seções (hero, equipamentos e o glow da seção de
+     localização). Desativado em mobile (<=767px) e quando o usuário prefere
+     movimento reduzido, para não comprometer performance/jank em iOS/Android. */
+  function initParallax() {
+    var targets = Array.prototype.slice.call(document.querySelectorAll('[data-parallax]'));
+    if (!targets.length) return;
+
+    var prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var isMobile = window.innerWidth <= 767;
+    if (prefersReducedMotion || isMobile || !('requestAnimationFrame' in window)) {
+      return;
+    }
+
+    var ticking = false;
+
+    function update() {
+      var viewportH = window.innerHeight;
+      targets.forEach(function (el) {
+        var speed = parseFloat(el.getAttribute('data-parallax-speed')) || 0.2;
+        var rect = el.getBoundingClientRect();
+        var elementCenter = rect.top + rect.height / 2;
+        var distanceFromCenter = elementCenter - viewportH / 2;
+        var offset = distanceFromCenter * speed * -1;
+        el.style.transform = 'translate3d(0, ' + offset.toFixed(1) + 'px, 0)';
+      });
+      ticking = false;
+    }
+
+    function onScroll() {
+      if (!ticking) {
+        window.requestAnimationFrame(update);
+        ticking = true;
+      }
+    }
+
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', function () {
+      isMobile = window.innerWidth <= 767;
+      if (isMobile) {
+        targets.forEach(function (el) { el.style.transform = ''; });
+        window.removeEventListener('scroll', onScroll);
+      }
+    });
+  }
+
+  /* ---------- Avaliações reais do Google (Google Places API) ----------
+     Sem chave de API configurada, nada é renderizado aqui — nenhuma avaliação
+     é inventada. Para exibir avaliações reais do perfil do Google:
+       1. Gere uma chave em https://console.cloud.google.com/ com a
+          "Maps JavaScript API" + "Places API" habilitadas e restrita ao
+          domínio do site.
+       2. Descubra o Place ID do negócio (https://developers.google.com/maps/documentation/places/web-service/place-id).
+       3. Preencha window.LUKAS_GOOGLE_PLACES abaixo (ou via outra tag
+          <script> antes deste arquivo) com { apiKey, placeId }.
+     Quando configurado, este script carrega a Maps JavaScript API sob
+     demanda e usa o PlacesService para buscar as avaliações reais e
+     exibi-las no container #google-reviews. */
+  function initGoogleReviews() {
+    var container = document.getElementById('google-reviews');
+    if (!container) return;
+
+    var config = window.LUKAS_GOOGLE_PLACES || { apiKey: '', placeId: '' };
+    if (!config.apiKey || !config.placeId) {
+      return; // Sem credenciais: mantém apenas o CTA "Ver avaliações no Google".
+    }
+
+    window.__renderLukasGoogleReviews = function () {
+      try {
+        var map = new google.maps.Map(document.createElement('div'));
+        var service = new google.maps.places.PlacesService(map);
+        service.getDetails({ placeId: config.placeId, fields: ['review', 'rating', 'user_ratings_total'] }, function (place, status) {
+          if (status !== google.maps.places.PlacesServiceStatus.OK || !place || !place.reviews) return;
+          container.innerHTML = '';
+          place.reviews.slice(0, 6).forEach(function (review) {
+            var card = document.createElement('article');
+            card.className = 'review-card glass';
+            var stars = '★★★★★'.slice(0, review.rating) + '☆☆☆☆☆'.slice(0, 5 - review.rating);
+            card.innerHTML =
+              '<div class="review-card__stars" aria-hidden="true">' + stars + '</div>' +
+              '<p class="review-card__text"></p>' +
+              '<p class="review-card__author"></p>';
+            card.querySelector('.review-card__text').textContent = review.text || '';
+            card.querySelector('.review-card__author').textContent = review.author_name || 'Cliente Google';
+            container.appendChild(card);
+          });
+        });
+      } catch (err) {
+        /* Falha silenciosa: mantém o CTA estático de fallback. */
+      }
+    };
+
+    var script = document.createElement('script');
+    script.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(config.apiKey) +
+      '&libraries=places&callback=__renderLukasGoogleReviews';
+    script.async = true;
+    document.head.appendChild(script);
   }
 })();
